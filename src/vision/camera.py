@@ -2,9 +2,85 @@ import cv2
 import time
 from copy import copy
 
+# Mediapipe landmark indicaes used to calcualte joint angles.
+# Each tuple contains three landmarks: (point A, joint, point C).
+# The middle landmark represents the vertex of the angle.
+
+JOINT_DEFINITIONS = {
+    "Left Elbow": (11, 13, 15),
+    "Right Elbow": (12, 14, 16),
+    "Left Shoulder": (23, 11, 13),
+    "Right Shoulder": (24, 12, 14),
+    "Left Hip": (11, 23, 25),
+    "Right Hip": (12, 24, 26),
+    "Left Knee": (23, 25, 27),
+    "Right Knee": (24, 26, 28),
+}
+
+
 from mediapipe.tasks.python.vision import PoseLandmarksConnections
 from src.vision.pose_detector import create_pose_landmarker, detect_pose
 from src.vision.joint_angles import calculate_angle
+
+
+def landmarks_are_visible(*landmarks, threshold=0.8):
+    """
+    Check whether all required landmarks are visible
+    and located within the camera frame.
+    """
+
+    for landmark in landmarks:
+
+        # Reject landmarks without a visibility score.
+        if landmark.visibility is None:
+            return False
+
+        # Reject landmarks with low visibility.
+        if landmark.visibility < threshold:
+            return False
+
+        # Check that the landmark is inside the camera frame.
+        if not (0 <= landmark.x <= 1):
+            return False
+
+        if not (0 <= landmark.y <= 1):
+            return False
+
+    return True
+
+
+def calculate_joint_angles(landmarks, frame_width, frame_height):
+    """
+    Calculate the angles of all eight selected joints.
+
+    Returns a dictionary containing joint names and
+    their measured angles in degrees.
+    """
+
+    joint_angles = {}
+
+    # Iterate through each joint defined in JOINT_DEFINITIONS.
+    for joint_name, indices in JOINT_DEFINITIONS.items():
+
+        # Retrieve the three landmarks defining the joint.
+        point_a = landmarks[indices[0]]
+        point_b = landmarks[indices[1]]
+        point_c = landmarks[indices[2]]
+
+        # Calculate the angle only when all three
+        # landmarks satisfy the visibility requirements.
+        if landmarks_are_visible(point_a, point_b, point_c):
+
+            joint_angles[joint_name] = calculate_angle(
+                point_a, point_b, point_c, frame_width, frame_height
+            )
+
+        else:
+            # Record unavailable measurements as None
+            # rather than incorrectly assigning zero degrees.
+            joint_angles[joint_name] = None
+
+    return joint_angles
 
 
 def draw_landmarkers(frame, pose_landmarks):
@@ -161,68 +237,40 @@ def run_camera():
             left_elbow = smoothed_landmarks[13]
             left_wrist = smoothed_landmarks[15]
 
-            def arm_is_visible(shoulder, elbow, wrist):
-                return all(
-                    landmark.visibility is not None
-                    and landmark.visibility >= 0.8
-                    and 0 <= landmark.x <= 1
-                    and 0 <= landmark.y <= 1
-                    for landmark in [shoulder, elbow, wrist]
-                )
+            # Retrieve the camera frame dimensions.
+            height, width = frame.shape[:2]
 
-            # Calculate the angle only when all three landmarks are visible
-            if arm_is_visible(left_shoulder, left_elbow, left_wrist):
-                left_elbow_angle = calculate_angle(
-                    left_shoulder, left_elbow, left_wrist
-                )
-            else:
-                left_elbow_angle = None
+            # Calculate all eight joint angles using the
+            # smoothed landmarks and actual frame dimensions.
+            joint_angles = calculate_joint_angles(smoothed_landmarks, width, height)
 
-            # get the landmarks for the right arm
-            right_shoulder = smoothed_landmarks[12]
-            right_elbow = smoothed_landmarks[14]
-            right_wrist = smoothed_landmarks[16]
+            # Set the starting position for displaying measurements.
+            y_position = 40
 
-            # Calculate the right elbow angle only when landmarks are visible
-            if arm_is_visible(right_shoulder, right_elbow, right_wrist):
-                right_elbow_angle = calculate_angle(
-                    right_shoulder, right_elbow, right_wrist
-                )
-            else:
-                right_elbow_angle = None
+            # Display each joint angle on the camera feed.
+            for joint_name, angle in joint_angles.items():
 
-            # calculate the left elbow angle
-            right_elbow_angle = calculate_angle(
-                right_shoulder, right_elbow, right_wrist
-            )
+                # Handle missing or insufficiently visible landmarks.
+                if angle is None:
+                    label = f"{joint_name}: N/A"
+                    color = (0, 0, 255)
+                else:
+                    label = f"{joint_name}: {angle:.1f} deg"
+                    color = (0, 255, 0)
 
-            # Print the angle inthe terminal
-            if left_elbow_angle is not None and arm_visible(
-                left_shoulder, left_elbow, left_wrist
-            ):
+                # Overlay the measurement onto the camera frame.
                 cv2.putText(
                     frame,
-                    f"Left Elbow: {left_elbow_angle:.1f} deg",
-                    (20, 40),
+                    label,
+                    (20, y_position),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8,
-                    (0, 255, 0),
-                    2,
-                )
-                # Print the angle inthe terminal
-            if right_elbow_angle is not None and arm_visible(
-                right_shoulder, right_elbow, right_wrist
-            ):
-                cv2.putText(
-                    frame,
-                    f"Right Elbow: {right_elbow_angle:.1f} deg",
-                    (20, 80),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8,
-                    (0, 255, 0),
+                    0.6,
+                    color,
                     2,
                 )
 
+                # Move the next measurement down to avoid overlap.
+                y_position += 30
         else:
             previous_landmarks = None
 
