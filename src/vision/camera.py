@@ -1,5 +1,6 @@
 import cv2
 import time
+import numpy as np
 from copy import copy
 
 # Mediapipe landmark indicaes used to calcualte joint angles.
@@ -153,10 +154,14 @@ def draw_landmarkers(frame, pose_landmarks):
 
 
 def run_camera():
-    # Open the default camera
+    """
+    Capture live video, detect multiple people, maintain
+    individual tracking histories, and calculate joint angles.
+    """
+
+    # Open the default webcam.
     camera = cv2.VideoCapture(0)
 
-    # Make sure the camera opened successfully
     if not camera.isOpened():
         print("Error: Could not open the camera.")
         return
@@ -164,126 +169,235 @@ def run_camera():
     print("Camera was opened successfully.")
     print("Press 'q' to quit the camera.")
 
+    # Initialize the MediaPipe pose detection model.
     pose_landmarker = create_pose_landmarker()
-    start_time = time.time()
-    previous_landmarks = None
+    # Create a window that automatically fits the combined image.
+    cv2.namedWindow("MIRA Camera", cv2.WINDOW_NORMAL)
+    window_initialized = False
+
+    # Use a monotonic clock for video timestamps.
+    start_time = time.monotonic()
+    last_timestamp_ms = -1
+
+    # Maintain separate tracking histories for each person.
+    previous_landmarks = {}
+    previous_centers = {}
+
+    # Assign unique IDs to newly detected people.
+    next_person_id = 1
+
+    # Exponential smoothing factor to reduce landmark jitter.
     smoothing_alpha = 0.4
 
-    while True:
-        # Read one frame from the camera
-        success, frame = camera.read()
+    # Maximum normalized distance allowed when matching
+    # a detection to a person from the previous frame.
+    matching_threshold = 0.20
 
-        if not success:
-            print("Error: Could not read the camera frame.")
-            break
+    try:
+        while True:
 
-        # create time stamp for MediaPipe video prosesing
-        timestamp_ms = int((time.time() - start_time) * 1000)
+            # Capture one frame from the webcam.
+            success, frame = camera.read()
 
-        # detect pose landmarks
-        result = detect_pose(pose_landmarker, frame, timestamp_ms)
+            if not success:
+                print("Error: Could not read the camera frame.")
+                break
 
-        # Print when a pose is detected
-        if result.pose_landmarks:
-            print("Pose detected!!")
-
-            current_landmarks = result.pose_landmarks[0]
-
-            if previous_landmarks is None:
-                previous_landmarks = [
-                    (landmark.x, landmark.y) for landmark in current_landmarks
-                ]
-
-            smoothed_landmarks = []
-
-            for i, landmark in enumerate(current_landmarks):
-                prev_x, prev_y = previous_landmarks[i]
-
-                smooth_x = smoothing_alpha * landmark.x + (1 - smoothing_alpha) * prev_x
-
-                smooth_y = smoothing_alpha * landmark.y + (1 - smoothing_alpha) * prev_y
-
-                smoothed_landmark = copy(landmark)
-                smoothed_landmark.x = smooth_x
-                smoothed_landmark.y = smooth_y
-
-                smoothed_landmarks.append(smoothed_landmark)
-
-            previous_landmarks = [
-                (landmark.x, landmark.y) for landmark in smoothed_landmarks
-            ]
-
-            draw_landmarkers(frame, smoothed_landmarks)
-
-            def arm_visible(shoulder, elbow, wrist):
-                visibility_threshold = 0.8
-
-                for landmark in (shoulder, elbow, wrist):
-                    if landmark.visibility is None:
-                        return False
-
-                    if landmark.visibility < visibility_threshold:
-                        return False
-
-                    if not (0 <= landmark.x <= 1):
-                        return False
-
-                    if not (0 <= landmark.y <= 1):
-                        return False
-                return True
-
-            # get the landmarks for the left arm
-            left_shoulder = smoothed_landmarks[11]
-            left_elbow = smoothed_landmarks[13]
-            left_wrist = smoothed_landmarks[15]
-
-            # Retrieve the camera frame dimensions.
             height, width = frame.shape[:2]
 
-            # Calculate all eight joint angles using the
-            # smoothed landmarks and actual frame dimensions.
-            joint_angles = calculate_joint_angles(smoothed_landmarks, width, height)
+            # Set the width of each measurement panel in pixels.
+            panel_width = 260
 
-            # Set the starting position for displaying measurements.
-            y_position = 40
+            # Create two black panels with the same height
+            # as the camera frame.
+            left_panel = np.zeros((height, panel_width, 3), dtype=np.uint8)
 
-            # Display each joint angle on the camera feed.
-            for joint_name, angle in joint_angles.items():
+            right_panel = np.zeros((height, panel_width, 3), dtype=np.uint8)
 
-                # Handle missing or insufficiently visible landmarks.
-                if angle is None:
-                    label = f"{joint_name}: N/A"
-                    color = (0, 0, 255)
-                else:
-                    label = f"{joint_name}: {angle:.1f} deg"
-                    color = (0, 255, 0)
+            # Generate a strictly increasing timestamp
+            # required by MediaPipe's VIDEO mode.
+            timestamp_ms = int((time.monotonic() - start_time) * 1000)
 
-                # Overlay the measurement onto the camera frame.
+            timestamp_ms = max(timestamp_ms, last_timestamp_ms + 1)
+            last_timestamp_ms = timestamp_ms
+
+            # Detect all available people in the frame.
+            result = detect_pose(pose_landmarker, frame, timestamp_ms)
+
+            # Store tracking information for the current frame.
+            current_centers = {}
+            current_histories = {}
+
+            # Prevent assigning the same ID to two people.
+            used_ids = set()
+
+            # Process each detected person independently.
+            for person_index, landmarks in enumerate(result.pose_landmarks):
+
+                # Estimate the person's body center using
+                # the left and right hip landmarks.
+                center_x = (landmarks[23].x + landmarks[24].x) / 2
+
+                center_y = (landmarks[23].y + landmarks[24].y) / 2
+
+                person_id = None
+                closest_distance = matching_threshold
+
+                # Compare the current body center with
+                # previously tracked body centers.
+                for old_id, old_center in previous_centers.items():
+
+                    if old_id in used_ids:
+                        continue
+
+                    distance = (
+                        (center_x - old_center[0]) ** 2
+                        + (center_y - old_center[1]) ** 2
+                    ) ** 0.5
+
+                    # Select the closest available previous ID.
+                    if distance < closest_distance:
+                        closest_distance = distance
+                        person_id = old_id
+
+                # Assign a new ID if no previous person matches.
+                if person_id is None:
+                    person_id = next_person_id
+                    next_person_id += 1
+
+                used_ids.add(person_id)
+
+                current_centers[person_id] = (center_x, center_y)
+
+                # Retrieve this person's previous landmarks.
+                history = previous_landmarks.get(person_id)
+
+                smoothed_landmarks = []
+
+                # Smooth each person's landmarks independently.
+                for i, landmark in enumerate(landmarks):
+
+                    smoothed_landmark = copy(landmark)
+
+                    # Only smooth landmarks that are visible
+                    # in both the current and previous frames.
+                    if (
+                        history is not None
+                        and landmarks_are_visible(landmark)
+                        and landmarks_are_visible(history[i])
+                    ):
+                        smoothed_landmark.x = (
+                            smoothing_alpha * landmark.x
+                            + (1 - smoothing_alpha) * history[i].x
+                        )
+
+                        smoothed_landmark.y = (
+                            smoothing_alpha * landmark.y
+                            + (1 - smoothing_alpha) * history[i].y
+                        )
+
+                    smoothed_landmarks.append(smoothed_landmark)
+
+                # Save this person's landmark history.
+                current_histories[person_id] = smoothed_landmarks
+
+                # Draw this person's skeleton.
+                draw_landmarkers(frame, smoothed_landmarks)
+
+                # Calculate all eight joint angles independently.
+                joint_angles = calculate_joint_angles(smoothed_landmarks, width, height)
+
+                # Display the person's ID near their body center.
                 cv2.putText(
                     frame,
-                    label,
-                    (20, y_position),
+                    f"Person {person_id}",
+                    (int(center_x * width), int(center_y * height)),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.6,
-                    color,
+                    0.8,
+                    (0, 255, 255),
                     2,
                 )
 
-                # Move the next measurement down to avoid overlap.
+                # Display the first person's measurements on
+                panel = left_panel if person_index == 0 else right_panel
+
+                x_position = 15
+                y_position = 30
+
+                # Display the measurement panel heading.
+                cv2.putText(
+                    panel,
+                    f"Person {person_id}",
+                    (x_position, y_position),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 255, 255),
+                    2,
+                )
+
                 y_position += 30
-        else:
-            previous_landmarks = None
 
-        # Display the camera frame
-        cv2.imshow("MIRA Camera", frame)
+                # Display all eight joint-angle measurements.
+                for joint_name, angle in joint_angles.items():
 
-        # Press Q to quit
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-        # Close MediaPipe and release the camera
-    pose_landmarker.close()
-    camera.release()
-    cv2.destroyAllWindows()
+                    if angle is None:
+                        label = f"{joint_name}: N/A"
+                        color = (0, 0, 255)
+                    else:
+                        label = f"{joint_name}: {angle:.1f} deg"
+                        color = (0, 255, 0)
+
+                    cv2.putText(
+                        panel,
+                        label,
+                        (x_position, y_position),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.6,
+                        color,
+                        2,
+                    )
+
+                    y_position += 25
+
+            # Update tracking histories for the next frame.
+            # People no longer detected are removed.
+            previous_centers = current_centers
+            previous_landmarks = current_histories
+
+            # Display the total number of detected people.
+            cv2.putText(
+                frame,
+                f"People detected: {len(result.pose_landmarks)}",
+                (20, height - 20),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2,
+            )
+
+            # Display the processed camera feed.
+            display_frame = np.hstack((left_panel, frame, right_panel))
+
+            # Display the combined interface in one window.
+            # Set the initial window size only once.
+            if not window_initialized:
+                display_width = 1200
+                scale = display_width / display_frame.shape[1]
+                display_height = int(display_frame.shape[0] * scale)
+
+                cv2.resizeWindow("MIRA Camera", display_width, display_height)
+
+                window_initialized = True
+            cv2.imshow("MIRA Camera", display_frame)
+            # Press Q to exit the application.
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+
+    finally:
+        # Release resources even if an error occurs.
+        pose_landmarker.close()
+        camera.release()
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
