@@ -2,6 +2,11 @@ import cv2
 import time
 import numpy as np
 from copy import copy
+from src.vision.data_recorder import DataRecorder
+from src.biomechanics.hip_torque import (
+    calculate_torso_inclination,
+    calculate_hip_torque,
+)
 
 # Mediapipe landmark indicaes used to calcualte joint angles.
 # Each tuple contains three landmarks: (point A, joint, point C).
@@ -171,6 +176,8 @@ def run_camera():
 
     # Initialize the MediaPipe pose detection model.
     pose_landmarker = create_pose_landmarker()
+    # Initalizing a new CSV recording session.
+    recorder = DataRecorder()
     # Create a window that automatically fits the combined image.
     cv2.namedWindow("MIRA Camera", cv2.WINDOW_NORMAL)
     window_initialized = False
@@ -307,6 +314,47 @@ def run_camera():
                 # Calculate all eight joint angles independently.
                 joint_angles = calculate_joint_angles(smoothed_landmarks, width, height)
 
+                # Extract shoulder and hip landmarks.
+                left_shoulder = smoothed_landmarks[11]
+                right_shoulder = smoothed_landmarks[12]
+                left_hip = smoothed_landmarks[23]
+                right_hip = smoothed_landmarks[24]
+
+                # Initialize biomechanical measurements.
+                torso_angle = None
+                hip_torque = None
+
+                # Only calculate when all four landmarks are visible.
+                if landmarks_are_visible(
+                    left_shoulder, right_shoulder, left_hip, right_hip
+                ):
+
+                    # Calculate the midpoint between both shoulders.
+                    shoulder_center = (
+                        (left_shoulder.x + right_shoulder.x) / 2,
+                        (left_shoulder.y + right_shoulder.y) / 2,
+                    )
+
+                    # Calculate the midpoint between both hips.
+                    hip_center = (
+                        (left_hip.x + right_hip.x) / 2,
+                        (left_hip.y + right_hip.y) / 2,
+                    )
+
+                    # Calculate torso inclination from vertical.
+                    torso_angle = calculate_torso_inclination(
+                        shoulder_center, hip_center, width, height
+                    )
+
+                    # Estimate gravitational torque about the hip.
+                    hip_torque = calculate_hip_torque(torso_angle)
+
+                # Save biomechanical measurements for each detected person.
+                # Save joint angles and biomechanical measurements.
+                recorder.record(
+                    timestamp_ms, person_id, joint_angles, torso_angle, hip_torque
+                )
+
                 # Display the person's ID near their body center.
                 cv2.putText(
                     frame,
@@ -358,6 +406,34 @@ def run_camera():
                     )
 
                     y_position += 25
+                    # Prepare the torso inclination display.
+                if torso_angle is None:
+                    torso_label = "Torso Angle: N/A"
+                else:
+                    torso_label = f"Torso Angle: {torso_angle:.1f} deg"
+
+                # Prepare the estimated hip torque display.
+                if hip_torque is None:
+                    torque_label = "Hip Torque: N/A"
+                else:
+                    torque_label = f"Hip Torque: {hip_torque:.2f} Nm"
+
+                # Add spacing between joint angles and biomechanics.
+                y_position += 15
+
+                # Display biomechanical measurements.
+                for label in [torso_label, torque_label]:
+                    cv2.putText(
+                        panel,
+                        label,
+                        (x_position, y_position),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.6,
+                        (255, 255, 0),
+                        2,
+                    )
+
+                    y_position += 30
 
             # Update tracking histories for the next frame.
             # People no longer detected are removed.
@@ -394,6 +470,8 @@ def run_camera():
                 break
 
     finally:
+        # Close the CSV recording session.
+        recorder.close()
         # Release resources even if an error occurs.
         pose_landmarker.close()
         camera.release()
