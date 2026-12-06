@@ -33,3 +33,6 @@ data/
 results/
 # OpenPose pretrained model weights
 models/openpose/*.caffemodel
+
+# External research datasets
+datasets/
