@@ -31,3 +31,5 @@ htmlcov/
 # Generated data and outputs
 data/
 results/
+# OpenPose pretrained model weights
+models/openpose/*.caffemodel
