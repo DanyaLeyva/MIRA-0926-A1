@@ -129,6 +129,105 @@ def plot_torque():
 
         plt.close(fig)
 
+        # Figure 4: Joint angle errors against Kinect
+
+
+def plot_reference_errors():
+
+    with open(RESULTS / "reference_comparison.csv", newline="") as file:
+        rows = list(csv.DictReader(file))
+
+    joints = [
+        "left_elbow",
+        "right_elbow",
+        "left_shoulder",
+        "right_shoulder",
+        "left_hip",
+        "right_hip",
+        "left_knee",
+        "right_knee",
+        "torso_angle_deg",
+    ]
+
+    x = np.arange(len(joints))
+    width = 0.35
+
+    for metric in ["mae", "rmse"]:
+
+        fig, ax = plt.subplots(figsize=(12, 6))
+
+        for i, model in enumerate(MODELS):
+
+            measurements = {
+                row["measurement"]: row for row in rows if row["model"] == model
+            }
+
+            values = [
+                (
+                    float(measurements[joint][metric])
+                    if measurements[joint][metric].strip()
+                    else np.nan
+                )
+                for joint in joints
+            ]
+
+            bars = ax.bar(
+                x + (i - 0.5) * width, values, width, label=model.capitalize()
+            )
+
+            ax.bar_label(
+                bars,
+                labels=[f"{v:.1f}" if np.isfinite(v) else "N/A" for v in values],
+                padding=3,
+            )
+
+        ax.set_xticks(
+            x, [j.replace("_", " ").title() for j in joints], rotation=30, ha="right"
+        )
+
+        ax.set_ylabel(f"{metric.upper()} (degrees)")
+        ax.set_title(f"Joint Angle {metric.upper()} Against Kinect")
+        ax.legend()
+        ax.grid(axis="y", alpha=0.2)
+        ax.margins(y=0.15)
+
+        fig.tight_layout()
+
+        fig.savefig(FIGURES / f"kinect_reference_{metric}.png", dpi=300)
+
+        plt.close(fig)
+
+
+# Figure 5: Estimated hip torque against Kinect
+def plot_reference_torque():
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    for model in ["mediapipe", "openpose", "kinect"]:
+
+        rows = load_data("rehabilitation", model)
+
+        frames = [int(row["frame_index"]) for row in rows]
+
+        torque = [
+            float(row["hip_torque_nm"]) if row["hip_torque_nm"].strip() else np.nan
+            for row in rows
+        ]
+
+        ax.plot(frames, torque, label=model.capitalize(), linewidth=1.5)
+
+    ax.set_xlabel("Synchronized RGB frame")
+    ax.set_ylabel("Estimated hip torque (N·m)")
+    ax.set_title("Estimated Hip Torque Comparison Against Kinect")
+    ax.legend()
+    ax.grid(alpha=0.2)
+
+    fig.tight_layout()
+
+    fig.savefig(FIGURES / "kinect_reference_torque.png", dpi=300)
+
+    plt.close(fig)
+
 
 # Generate all experimental figures
 if __name__ == "__main__":
@@ -136,5 +235,7 @@ if __name__ == "__main__":
     plot_inference()
     plot_availability()
     plot_torque()
+    plot_reference_errors()
+    plot_reference_torque()
 
     print(f"Figures saved to: {FIGURES}")
