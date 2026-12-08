@@ -1,126 +1,217 @@
 # MIRA-0926-A1
 
-**MIRA (Motion Intelligence & Recognition Assistant)** is a vision-based research system designed to investigate human movement analysis, pose-estimation reliability, and simplified biomechanical measurements using consumer camera hardware.
+**MIRA — Motion Intelligence & Recognition Assistant**
 
-The project combines computer vision, human movement analysis, and biomechanics to explore how pose-estimation accuracy affects downstream movement measurements.
+Vision-Based Biomechanical Analysis and Pose Estimation Reliability
+
+MIRA is a vision-based research platform designed to investigate human movement analysis, pose-estimation reliability, and simplified biomechanical measurements using consumer camera hardware.
+
+## Public Application
+
+**Live Website:** https://mira-0926-a1.streamlit.app
+
+The public application provides:
+
+- Image-based human pose estimation
+- Skeletal landmark visualization
+- Joint-angle measurements
+- Torso inclination measurements
+- Simplified hip-joint torque estimation
+- Interactive access to experimental research results
+
+The public application uses MediaPipe for image analysis. OpenPose is implemented separately for comparative experimental evaluation.
 
 ## Research Focus
 
-**Vision-Based Biomechanical Analysis and Pose Estimation Reliability**
+MIRA investigates how differences between markerless pose-estimation methods influence human movement measurements and downstream biomechanical calculations.
 
-MIRA investigates how different human pose-estimation methods perform when analyzing movement and how differences in their estimated body landmarks influence biomechanical calculations.
-
-The project focuses on comparing **MediaPipe and OpenPose** through controlled experiments involving joint-angle measurements, tracking stability, and simplified hip-joint torque estimation.
+The project compares MediaPipe and OpenPose using rehabilitation and sports movement recordings.
 
 ## Research Questions
 
-**RQ1 — Joint-Angle Reliability**
+### RQ1 — Joint-Angle Reliability
 
-How do MediaPipe and OpenPose compare in the accuracy and stability of joint-angle measurements across different movements and camera conditions?
+How do MediaPipe and OpenPose compare in joint-angle measurement accuracy and reliability?
 
-**RQ2 — Biomechanical Analysis**
+### RQ2 — Biomechanical Analysis
 
-How do differences in pose-estimation measurements affect simplified estimates of hip-joint torque?
+How do differences in pose estimation influence simplified hip-joint torque estimates?
 
-**RQ3 — Camera Conditions**
+### RQ3 — Recording Conditions
 
-How do camera distance, angle, and other recording conditions affect the reliability of pose-estimation measurements?
+How do movement characteristics and recording conditions influence pose-estimation reliability?
 
 ## Project Objectives
 
-- Develop a real-time computer-vision pipeline using consumer camera hardware.
-- Implement human pose estimation using MediaPipe and OpenPose.
+- Develop a real-time computer vision pipeline.
+- Implement MediaPipe and OpenPose pose estimation.
 - Calculate joint angles from detected body landmarks.
-- Compare joint-angle accuracy and tracking stability between pose-estimation methods.
-- Investigate how measurement differences influence simplified biomechanical calculations.
-- Evaluate processing performance and reliability under different recording conditions.
-- Document experimental results, limitations, and potential applications in biomechanics and human–robot interaction.
+- Evaluate measurement availability and processing performance.
+- Compare estimated measurements against available reference data.
+- Investigate the influence of pose-estimation differences on biomechanical calculations.
+- Develop a publicly accessible research application.
 
 ## Technologies
 
-**Current implementation:**
-
-- Python
+- Python 3.12
 - OpenCV
 - MediaPipe
+- OpenPose
 - NumPy
+- Matplotlib
+- Streamlit
+- Pytest
+- FFmpeg
 - Git and GitHub
 
-**Planned:**
+## System Architecture
 
-- OpenPose
-- Additional data-analysis and visualization tools as needed
+Camera or Image Input
+→ Pose Estimation
+→ Body Landmark Extraction
+→ Joint-Angle Calculation
+→ Biomechanical Analysis
+→ Visualization and Data Recording
 
-## Research Methodology
+The modular architecture separates pose estimation, biomechanical calculations, experimental evaluation, and user interaction.
 
-### 1. Pose Estimation
+## Implemented Features
 
-Use MediaPipe and OpenPose to estimate body landmarks from the same movement recordings.
+### Computer Vision
 
-### 2. Joint-Angle Measurements
+- Real-time webcam analysis
+- MediaPipe pose estimation
+- OpenPose-based experimental pipeline
+- Skeleton visualization
+- Landmark visibility filtering
+- Landmark smoothing
+- Basic multi-person tracking in the MediaPipe webcam pipeline
 
-Calculate joint angles using detected landmark coordinates.
+### Biomechanical Measurements
 
-Initial development focuses on elbow-angle measurements, followed by hip, knee, and shoulder angles.
+- Left and right elbow angles
+- Left and right shoulder angles
+- Left and right hip angles
+- Left and right knee angles
+- Torso inclination
+- Simplified hip-joint torque estimation
 
-### 3. Pose-Estimation Comparison
+### Data Analysis
 
-Compare the two approaches using:
+- CSV measurement recording
+- Video-based experimental evaluation
+- Inference performance comparison
+- Measurement availability analysis
+- Mean Absolute Error (MAE)
+- Root Mean Square Error (RMSE)
+- Reference data synchronization
+- Experimental result visualization
 
-- Joint-angle measurement accuracy against reference measurements
-- Tracking stability and measurement variability
-- Missing or unreliable landmarks
-- Processing speed
-- Performance under different camera conditions
+## Biomechanical Model
 
-### 4. Biomechanical Analysis
+The simplified gravitational hip-torque model is defined as:
 
-Investigate how pose-estimation differences affect simplified biomechanical calculations, particularly estimated hip-joint torque.
+$$
+\tau = mgL|\sin(\theta)|
+$$
 
-The analysis will use clearly defined assumptions and simplified mechanical models. These estimates will not be treated as direct measurements of actual joint torque.
+Where:
 
-### 5. Experimental Evaluation
+- τ = estimated hip torque (N·m)
+- m = assumed effective upper-body mass (40 kg)
+- g = gravitational acceleration (9.81 m/s²)
+- L = assumed center-of-mass distance (0.30 m)
+- θ = torso inclination relative to vertical
 
-Conduct controlled experiments, compare results, and document the limitations of each approach.
+This model estimates a simplified gravitational moment rather than directly measuring actual physiological joint torque.
 
-## Current Implementation
+## Experimental Datasets
 
-**Status: Initial MediaPipe Pipeline Completed**
+### Rehabilitation — ExeCheck
 
-MIRA currently supports:
+- Movement: Forward lunge
+- Evaluated frames: 542
+- Reference: Azure Kinect skeletal tracking
+- Synchronized reference evaluation
 
-- Real-time webcam input using OpenCV
-- Human pose detection using MediaPipe
-- Skeleton and body landmark visualization
-- Color-coded skeleton connections
-- Landmark smoothing to reduce tracking jitter
-- Left and right elbow-angle calculations
-- Basic landmark visibility checks
+### Sports — Pipelines Open Dataset
 
-The current pipeline has been tested using a MacBook webcam.
+- Movement: Countermovement jump
+- Evaluated frames: 250
+- Reference investigation: C3D motion-capture data
 
-Formal accuracy evaluation, OpenPose integration, and biomechanical torque estimation have not yet been completed.
+A total of 792 video frames were evaluated across both datasets, producing 1,584 model inference records.
+
+## Experimental Results
+
+### Inference Performance
+
+| Dataset        | MediaPipe |  OpenPose |
+| -------------- | --------: | --------: |
+| Rehabilitation |  29.90 ms | 140.79 ms |
+| Sports         |  40.60 ms | 156.47 ms |
+
+![Inference Performance](assets/figures/inference_performance.png)
+
+### Rehabilitation Reference Evaluation
+
+| Measurement          | MediaPipe MAE | OpenPose MAE |
+| -------------------- | ------------: | -----------: |
+| Right hip            |         3.94° |        6.60° |
+| Right knee           |         6.24° |       10.20° |
+| Torso inclination    |         2.36° |        4.12° |
+| Estimated hip torque |      4.00 N·m |     7.13 N·m |
+
+![Reference Evaluation](assets/figures/kinect_reference_mae.png)
+
+### Biomechanical Comparison
+
+![Rehabilitation Torque](assets/figures/rehabilitation_hip_torque.png)
+
+![Sports Torque](assets/figures/sports_hip_torque.png)
+
+The evaluated MediaPipe implementation demonstrated faster inference performance and lower errors for several measurements against the synchronized Kinect reference.
+
+Differences between the two pose-estimation implementations also produced substantial differences in estimated hip torque.
+
+These findings are specific to the evaluated recordings and implementation configurations.
+
+## Software Testing
+
+The project includes 25 automated unit tests covering:
+
+- Joint-angle calculations
+- Torso inclination
+- Hip-torque calculations
+- CSV data recording
+- Reference synchronization
+- Missing and invalid measurements
+
+**Latest test result: 25/25 passed.**
 
 ## Project Structure
 
 ```text
 MIRA-0926-A1/
+├── assets/
+│   └── figures/
 ├── models/
-│   └── pose_landmarker_lite.task
 ├── src/
-│   └── vision/
-│       ├── camera.py
-│       ├── pose_detector.py
-│       └── joint_angles.py
+│   ├── vision/
+│   ├── biomechanics/
+│   └── evaluation/
 ├── tests/
 ├── paper/
 ├── sandbox/
+├── app.py
 ├── main.py
 ├── requirements.txt
+├── requirements-openpose.txt
+├── packages.txt
 └── README.md
 ```
 
-## Installation and Running MIRA
+## Installation
 
 ### 1. Clone the Repository
 
@@ -131,8 +222,6 @@ cd MIRA-0926-A1
 
 ### 2. Create a Python Environment
 
-MIRA is currently developed using Python 3.12.
-
 ```bash
 conda create -n mira python=3.12
 conda activate mira
@@ -142,56 +231,68 @@ conda activate mira
 
 ```bash
 pip install -r requirements.txt
+pip install pytest
 ```
 
-### 4. Run the Current MediaPipe Pipeline
+### 4. Run the Web Application
+
+```bash
+python -m streamlit run app.py
+```
+
+### 5. Run Real-Time Webcam Analysis
 
 ```bash
 python -m src.vision.camera
 ```
 
-Allow camera access if prompted.
+Allow camera access if prompted. Press `q` to exit.
 
-The application displays the detected skeleton and elbow-angle measurements in real time.
+### 6. Run Automated Tests
 
-Press `q` to exit.
+```bash
+python -m pytest -v
+```
 
-_These instructions run the current MediaPipe implementation. OpenPose integration is planned for a later development stage._
+## Experimental Reproducibility
 
-## Development Progress
+OpenPose requires a separate environment and compatible model configuration and weight files.
 
-**Completed:**
+The original experimental datasets and OpenPose model files are not distributed with this repository. They must be obtained separately before reproducing the full comparative experiments.
 
-- Initial research direction and system architecture
-- GitHub repository and development environment
-- Webcam integration
-- MediaPipe pose-detection pipeline
-- Skeleton visualization
-- Landmark smoothing
-- Initial elbow-angle measurements
+## Research Limitations
 
-**In Progress / Planned:**
+- Two-dimensional joint-angle measurements are sensitive to camera perspective.
+- Occlusion and rapid movements may reduce landmark reliability.
+- The OpenPose implementation uses independent heatmap-based landmark extraction rather than the complete multi-person association pipeline.
+- Kinect skeletal estimates are reference measurements rather than absolute ground truth.
+- Sports motion-capture synchronization could not be reliably established.
+- Camera distance and viewing angle were not independently evaluated through controlled experiments.
+- The simplified torque model does not account for dynamic forces, external loads, or individualized anthropometric measurements.
+- The experimental findings are limited to the selected movement recordings.
 
-- Quantitative evaluation of elbow-angle accuracy
-- OpenPose integration and comparison
-- Additional joint-angle measurements
-- Simplified hip-joint torque model
-- Controlled experiments
-- Experimental results and analysis
-- Public application deployment
-- Final research paper and demonstration
+## Future Work
 
-## Future Applications
+- Expand experimental datasets and movement categories.
+- Conduct controlled camera-angle and distance experiments.
+- Improve multi-person tracking and occlusion handling.
+- Investigate three-dimensional biomechanical measurements.
+- Extend the biomechanical model to include dynamic forces.
+- Explore applications in rehabilitation, wearable robotics, and human–robot interaction.
 
-MIRA's research may support future work involving:
+## Development Status
 
-- Human movement assessment
-- Biomechanics
-- Assistive and wearable robotics
-- Human–robot interaction
-- Vision-based movement monitoring
-
-These are potential applications rather than capabilities currently demonstrated by the system.
+- [x] Research planning and literature review
+- [x] MediaPipe implementation
+- [x] Joint-angle measurements
+- [x] Biomechanical modeling
+- [x] OpenPose implementation
+- [x] Comparative experiments
+- [x] Rehabilitation reference evaluation
+- [x] Experimental visualizations
+- [x] Automated software testing
+- [x] Public web application deployment
+- [ ] Final research paper
 
 ## Project Documentation
 
@@ -199,6 +300,12 @@ Research logs, literature reviews, development decisions, and experimental docum
 
 ## Author
 
-Danya Leyva  
-Computer Science Student  
+**Danya Leyva**
+
+Computer Science
+
 California State University, Dominguez Hills
+
+CSC 492 — Senior Design
+
+Fall 2026
